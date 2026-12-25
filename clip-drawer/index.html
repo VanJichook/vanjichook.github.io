@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>클립 서랍</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1d6b58">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* 한 줄 설계: 문구점 색인 카드 서랍. 위에서 넣고, 분류 탭으로 고르고, 카드에서 바로 꺼낸다. */
+:root{--bg:#e9ede8;--card:#fafcf8;--ink:#1c2622;--muted:#63706a;--line:#cfd6cf;--accent:#1d6b58;--on-accent:#f4fbf8;--warn:#a2401f;
+--display:"Gowun Dodum","IBM Plex Sans KR",sans-serif;--body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#131816;--card:#1c2320;--ink:#e6ebe7;--muted:#96a29b;--line:#2f3a35;--accent:#74cfb4;--on-accent:#0e1a16;--warn:#f09a78;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#131816;--card:#1c2320;--ink:#e6ebe7;--muted:#96a29b;--line:#2f3a35;--accent:#74cfb4;--on-accent:#0e1a16;--warn:#f09a78;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.55 var(--body);-webkit-text-size-adjust:100%}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:640px;margin:0 auto;padding:16px 16px 72px;display:flex;flex-direction:column;gap:14px}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:8px 12px;min-height:40px;font-weight:500}
+.btn.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+img{max-width:100%}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.top h1{font:400 26px/1.2 var(--display);margin:0;text-wrap:balance}
+.top span{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.status{margin:0;font-size:13px;color:var(--warn);border-left:3px solid var(--warn);padding:2px 0 2px 10px}
+.status[hidden]{display:none}
+</style>
+<header class="top">
+  <h1>클립 서랍</h1>
+  <span id="count"></span>
+</header>
+<p class="status" id="status" role="status" hidden></p>
+
+<style>
+.composer{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.draft{min-height:72px;max-height:40vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border:1px dashed var(--line);border-radius:8px;padding:10px;background:var(--bg)}
+.draft:empty::before{content:attr(data-ph);color:var(--muted)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row .grow{flex:1}
+.into{font-size:13px;color:var(--muted)}
+.into b{color:var(--ink);font-weight:600}
+.file{display:inline-flex;align-items:center}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.file:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+<section class="composer" aria-label="새 클립">
+  <div class="draft" id="draft" contenteditable="true" role="textbox" aria-multiline="true" aria-label="붙여넣을 내용" data-ph="방금 복사한 것은 클립보드 가져오기 한 번이면 담깁니다. 키보드 클립보드의 예전 항목은 여기에 붙여넣으세요."></div>
+  <div class="row">
+    <span class="into grow" id="into"></span>
+    <button class="btn" id="grab" type="button">클립보드 가져오기</button>
+    <label class="btn file">이미지 추가<input type="file" id="pick" accept="image/*" multiple></label>
+    <button class="btn main" id="save" type="button">텍스트 저장</button>
+  </div>
+</section>
+
+<style>
+.tools{display:flex;flex-direction:column;gap:10px}
+.search{width:100%;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:9px 12px;min-height:40px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.chip{flex:none;border:1px solid var(--line);background:transparent;border-radius:999px;padding:6px 12px;min-height:36px;white-space:nowrap;font-size:14px}
+.chip small{color:var(--muted);font-variant-numeric:tabular-nums;margin-left:4px}
+.chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.chip[aria-pressed="true"] small{color:inherit;opacity:.7}
+.chip.add{border-style:dashed;color:var(--accent)}
+</style>
+<section class="tools" aria-label="찾기와 분류">
+  <input class="search" id="q" type="search" placeholder="내용이나 메모로 찾기" aria-label="클립 찾기" autocomplete="off">
+  <div class="chips" id="chips" role="group" aria-label="분류"></div>
+</section>
+
+<style>
+.list{display:flex;flex-direction:column;gap:10px}
+.clip{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.clip.pinned{border-left:4px solid var(--accent)}
+.meta{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tag{border:1px solid var(--line);border-radius:4px;padding:0 6px;color:var(--ink)}
+.txt{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.txt.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:7;overflow:hidden}
+.note{margin:0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.shot{display:block;border:0;padding:0;background:var(--bg);border-radius:8px;overflow:hidden;align-self:flex-start;max-width:100%}
+.shot img{display:block;max-height:320px;width:auto}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.acts button,.acts a{border:1px solid var(--line);background:transparent;border-radius:6px;padding:5px 10px;min-height:34px;font-size:13px;text-decoration:none;color:inherit;display:inline-flex;align-items:center}
+.acts .copy{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.acts .del{color:var(--warn)}
+.more{align-self:flex-start;border:0;background:none;padding:0;color:var(--accent);font-size:13px}
+.empty{border:1px dashed var(--line);border-radius:12px;padding:16px;color:var(--muted)}
+.empty h2{font:400 18px/1.3 var(--display);color:var(--ink);margin:0 0 8px}
+.empty ol{margin:0 0 12px;padding-left:20px}
+</style>
+<main class="list" id="list" aria-live="polite"></main>
+
+<style>
+.foot{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:10px}
+.foot label.check{display:flex;gap:8px;align-items:flex-start}
+.foot input[type=checkbox]{width:20px;height:20px;margin-top:2px;accent-color:var(--accent)}
+.foot p{margin:0;font-size:13px;color:var(--muted)}
+</style>
+<section class="foot" aria-label="설정과 백업">
+  <label class="check" for="auto"><input type="checkbox" id="auto"><span>앱을 열 때마다 방금 복사한 내용을 자동으로 담기</span></label>
+  <div class="row">
+    <button class="btn" id="exp" type="button">백업 파일 내보내기</button>
+    <label class="btn file">백업 불러오기<input type="file" id="imp" accept="application/json,.json"></label>
+  </div>
+  <p id="keep">클립은 이 휴대폰 안에만 저장됩니다. 브라우저 데이터를 지우면 함께 사라지니 가끔 백업 파일을 내보내 두세요.</p>
+</section>
+
+</div>
+
+<style>
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:16px;width:min(92vw,480px);max-height:86vh}
+dialog::backdrop{background:rgba(10,16,14,.55)}
+dialog h2{font:400 19px/1.3 var(--display);margin:0 0 12px}
+.stack{display:flex;flex-direction:column;gap:8px}
+.catrow{display:flex;gap:6px}
+.catrow input{flex:1;min-width:0;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 10px}
+#edit-text{width:100%;min-height:160px;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:10px;resize:vertical}
+.end{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+#view{padding:8px;width:min(96vw,900px)}
+#view img{display:block;margin:0 auto;max-height:72vh}
+.hint{font-size:13px;color:var(--muted);margin:8px 0 0}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;font-size:14px;max-width:calc(100vw - 32px);z-index:10}
+.toast[hidden]{display:none}
+</style>
+<dialog id="move"><h2>어느 분류로 옮길까요</h2><div class="stack" id="move-list"></div><div class="end"><button class="btn" type="button" data-close>닫기</button></div></dialog>
+<dialog id="cats"><h2>분류 관리</h2><div class="stack" id="cats-list"></div>
+  <div class="catrow" style="margin-top:12px"><input id="cat-new" type="text" maxlength="20" placeholder="새 분류 이름" aria-label="새 분류 이름"><button class="btn main" type="button" id="cat-add">추가</button></div>
+  <p class="hint">분류를 지워도 안에 있던 클립은 남고, 분류 없음으로 옮겨집니다.</p>
+  <div class="end"><button class="btn" type="button" data-close>닫기</button></div></dialog>
+<dialog id="edit"><h2 id="edit-title">내용 수정</h2><textarea id="edit-text" aria-labelledby="edit-title"></textarea><div class="end"><button class="btn" type="button" data-close>취소</button><button class="btn main" type="button" id="edit-save">저장</button></div></dialog>
+<dialog id="view"><img id="view-img" alt=""><p class="hint">이미지를 길게 누르면 휴대폰의 복사·저장 메뉴가 뜹니다.</p><div class="end"><button class="btn" type="button" data-close>닫기</button></div></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const st={clips:[],cats:[],filter:'all',q:'',mode:'wait',open:new Set(),confirm:null,target:null};
+let mem=false,toastT=0,confirmT=0;
+const draft=$('draft'),list=$('list'),rows=new Map();
+
+function toast(m){const t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,3800)}
+function setStatus(m){const s=$('status');s.textContent=m;s.hidden=!m}
+function uid(){return 'm'+Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
+function fmt(ts){const d=new Date(ts),p=n=>String(n).padStart(2,'0');return (d.getMonth()+1)+'.'+d.getDate()+' '+p(d.getHours())+':'+p(d.getMinutes())}
+const urls=new Map();
+function srcOf(c){if(!urls.has(c.id))urls.set(c.id,URL.createObjectURL(c.blob));return urls.get(c.id)}
+function catName(id){const c=st.cats.find(x=>x.id===id);return c?c.name:''}
+function curCat(){return st.cats.some(c=>c.id===st.filter)?st.filter:''}
+function fail(e){const c=e&&e.code;
+  toast(c==='quota_exceeded'?'저장 공간이 가득 찼어요. 안 쓰는 클립을 지운 뒤 다시 해 주세요.':c==='invalid_argument'?'저장할 수 없는 내용이에요. 너무 긴 글은 나눠서 담아 주세요.':'저장에 실패했어요. 잠시 뒤 다시 눌러 주세요.')}
+function ready(){if(st.mode==='wait'){toast('저장소에 연결하는 중이에요. 잠시 뒤 다시 눌러 주세요.');return false}return true}
+
+let idb=null;
+function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open('clip-drawer',1);
+  r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('clips'))d.createObjectStore('clips',{keyPath:'id'});if(!d.objectStoreNames.contains('cats'))d.createObjectStore('cats',{keyPath:'id'})};
+  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function tx(name,mode,fn){return new Promise((res,rej)=>{const t=idb.transaction(name,mode);const q=fn(t.objectStore(name));t.oncomplete=()=>res(q&&q.result);t.onerror=t.onabort=()=>rej(t.error)})}
+const all=n=>tx(n,'readonly',s=>s.getAll());
+const put=(n,v)=>tx(n,'readwrite',s=>s.put(v));
+const del=(n,id)=>tx(n,'readwrite',s=>s.delete(id));
+async function reload(){st.clips=await all('clips');st.cats=(await all('cats')).sort((a,b)=>(a.created||0)-(b.created||0));st.mode='ready';render();if($('cats').open)fillCats()}
+const store={
+  async addText(text){await put('clips',{id:uid(),type:'text',text,cat:curCat(),pinned:false,created:Date.now()});await reload()},
+  async addImage(blob){await put('clips',{id:uid(),type:'image',note:'',blob,cat:curCat(),pinned:false,created:Date.now()});await reload()},
+  async update(id,patch){const c=st.clips.find(x=>x.id===id);if(!c)return;await put('clips',{...c,...patch});await reload()},
+  async remove(c){await del('clips',c.id);const u=urls.get(c.id);if(u){URL.revokeObjectURL(u);urls.delete(c.id)}await reload()},
+  async addCat(name){await put('cats',{id:uid(),name,created:Date.now()});await reload()},
+  async renameCat(id,name){const c=st.cats.find(x=>x.id===id);if(c){await put('cats',{...c,name});await reload()}},
+  async removeCat(id){for(const c of st.clips.filter(c=>c.cat===id))await put('clips',{...c,cat:''});await del('cats',id);if(st.filter===id)st.filter='all';await reload()}
+};
+
+/* ---------- 그리기 ---------- */
+function visible(){const q=st.q.trim().toLowerCase();
+  return st.clips.filter(c=>{
+    if(st.filter==='pin'&&!c.pinned)return false;
+    if(st.filter==='none'&&c.cat&&catName(c.cat))return false;
+    if(st.filter!=='all'&&st.filter!=='pin'&&st.filter!=='none'&&c.cat!==st.filter)return false;
+    if(q&&!((c.text||'')+' '+(c.note||'')).toLowerCase().includes(q))return false;
+    return true}).sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0)||(b.created||0)-(a.created||0))}
+
+function chip(label,key,n,cls){const b=document.createElement('button');b.type='button';b.className='chip'+(cls?' '+cls:'');b.dataset.key=key;
+  b.append(label);if(n!=null){const s=document.createElement('small');s.textContent=n;b.append(s)}
+  if(key!=='+'&&key!=='manage')b.setAttribute('aria-pressed',String(st.filter===key));return b}
+
+function renderChips(){const box=$('chips'),x=box.scrollLeft,f=document.createDocumentFragment();
+  f.append(chip('전체','all',st.clips.length));
+  const pins=st.clips.filter(c=>c.pinned).length;if(pins)f.append(chip('고정','pin',pins));
+  for(const c of st.cats)f.append(chip(c.name,c.id,st.clips.filter(k=>k.cat===c.id).length));
+  const loose=st.clips.filter(c=>!c.cat||!catName(c.cat)).length;
+  if(st.cats.length&&loose)f.append(chip('분류 없음','none',loose));
+  f.append(chip(st.cats.length?'분류 관리':'+ 분류 만들기','manage',null,'add'));
+  box.replaceChildren(f);box.scrollLeft=x;
+  const name=catName(curCat());const into=$('into');into.textContent='';
+  if(name){into.append('담길 곳 ');const b=document.createElement('b');b.textContent=name;into.append(b)}else into.textContent='분류 없이 담깁니다';
+  $('count').textContent=st.clips.length?st.clips.length+'개 보관 중':''}
+
+function act(label,name,cls){const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.act=name;if(cls)b.className=cls;return b}
+
+function makeCard(c){const el=document.createElement('article');el.className='clip'+(c.pinned?' pinned':'');el.dataset.id=c.id;
+  const meta=document.createElement('div');meta.className='meta';
+  const name=catName(c.cat);if(name){const t=document.createElement('span');t.className='tag';t.textContent=name;meta.append(t)}
+  const when=document.createElement('span');when.textContent=fmt(c.created||Date.now());meta.append(when);
+  if(c.pinned){const p=document.createElement('span');p.textContent='고정됨';meta.append(p)}
+  el.append(meta);
+  if(c.type==='image'){
+    const b=document.createElement('button');b.type='button';b.className='shot';b.dataset.act='view';b.setAttribute('aria-label','이미지 크게 보기');
+    const im=document.createElement('img');im.src=srcOf(c);im.alt=c.note||'저장한 이미지';im.loading='lazy';b.append(im);el.append(b);
+    if(c.note){const n=document.createElement('p');n.className='note';n.textContent=c.note;el.append(n)}
+  }else{
+    const p=document.createElement('p');const long=(c.text||'').length>280||(c.text||'').split('\n').length>7;
+    p.className='txt'+(long&&!st.open.has(c.id)?' clamp':'');p.textContent=c.text||'';el.append(p);
+    if(long){const m=act(st.open.has(c.id)?'접기':'더 보기','more','more');el.append(m)}
+  }
+  const a=document.createElement('div');a.className='acts';
+  a.append(act('복사','copy','copy'),act(c.pinned?'고정 해제':'고정','pin'),act('분류','move'),act(c.type==='image'?'메모':'수정','edit'));
+  const link=c.type==='text'&&/https:\/\/[^\s<>"']+/.exec(c.text||'');if(link){const l=document.createElement('a');l.href=link[0];l.target='_blank';l.rel='noopener noreferrer';l.textContent='열기';a.append(l)}
+  a.append(act(st.confirm===c.id?'정말 삭제':'삭제','del','del'));
+  el.append(a);return el}
+
+function sig(c){return JSON.stringify([c.type,c.text,c.note,c.cat,catName(c.cat),c.pinned,c.created,st.open.has(c.id),st.confirm===c.id])}
+
+function emptyBox(){const d=document.createElement('div');d.className='empty';
+  if(st.mode==='wait'){d.textContent='보관한 클립을 불러오는 중입니다.';return d}
+  if(st.clips.length){d.textContent='여기에 맞는 클립이 없습니다. 검색어를 지우거나 다른 분류를 눌러 보세요.';return d}
+  const h=document.createElement('h2');h.textContent='아직 담긴 클립이 없습니다';
+  const ol=document.createElement('ol');
+  for(const t of ['복사해 둔 글이나 이미지를 위 칸에 붙여넣습니다. 삼성 키보드의 클립보드 버튼에서 골라 넣어도 됩니다.','분류 탭을 누른 상태에서 담으면 그 분류로 들어갑니다.','다시 쓸 때는 카드의 복사 버튼을 누릅니다.']){const li=document.createElement('li');li.textContent=t;ol.append(li)}
+  d.append(h,ol);
+  if(!st.cats.length){const r=document.createElement('div');r.className='row';const s=document.createElement('span');s.className='into';s.textContent='분류 바로 만들기';r.append(s);
+    for(const n of ['링크','문구','이미지']){const b=document.createElement('button');b.type='button';b.className='chip add';b.dataset.quick=n;b.textContent='+ '+n;r.append(b)}
+    d.append(r)}
+  return d}
+
+function renderList(){const vis=visible(),keep=new Set();
+  const old=list.querySelector('.empty');if(old)old.remove();
+  vis.forEach((c,i)=>{keep.add(c.id);const s=sig(c);let r=rows.get(c.id);
+    if(!r||r.sig!==s){const el=makeCard(c);if(r)r.el.replaceWith(el);r={el,sig:s};rows.set(c.id,r)}
+    if(list.children[i]!==r.el)list.insertBefore(r.el,list.children[i]||null)});
+  for(const [id,r] of rows)if(!keep.has(id)){r.el.remove();rows.delete(id)}
+  if(!vis.length)list.append(emptyBox())}
+
+function render(){renderChips();renderList()}
+
+/* ---------- 담기 ---------- */
+function dataToBlob(u){const m=/^data:([^;,]+)?(;base64)?,(.*)$/s.exec(u);if(!m)throw 0;
+  const raw=m[2]?atob(m[3]):decodeURIComponent(m[3]);const a=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)a[i]=raw.charCodeAt(i);
+  return new Blob([a],{type:m[1]||'image/png'})}
+
+async function saveImages(blobs){if(!ready())return;let n=0;
+  for(const b of blobs){n++;setStatus('이미지 올리는 중 '+n+'/'+blobs.length);
+    try{await store.addImage(b)}catch(e){
+      if(e&&e.code==='no_assets')toast('이 화면에서는 이미지 저장이 열려 있지 않아요. 내 계정으로 연 화면에서 다시 해 주세요.');else fail(e);break}}
+  setStatus(mem?MEMNOTE:'')}
+
+function tidyDraft(){for(const im of [...draft.querySelectorAll('img')]){const s=im.src;im.remove();grab(s)}
+  if(!draft.innerText.trim()&&!draft.querySelector('img'))draft.textContent=''}
+async function grab(s){try{let b;if(s.startsWith('data:'))b=dataToBlob(s);else if(s.startsWith('blob:'))b=await (await fetch(s)).blob();else throw 0;await saveImages([b])}
+  catch(e){toast('이 이미지는 붙여넣기로 받을 수 없어요. 이미지 추가 버튼으로 골라 주세요.')}}
+
+draft.addEventListener('paste',e=>{const dt=e.clipboardData;if(!dt)return;
+  const imgs=[...dt.items||[]].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);
+  e.preventDefault();
+  if(imgs.length){saveImages(imgs);return}
+  const t=dt.getData('text/plain');if(!t)return;
+  if(!document.execCommand('insertText',false,t))draft.append(document.createTextNode(t))});
+draft.addEventListener('input',tidyDraft);
+draft.addEventListener('drop',e=>{const f=[...(e.dataTransfer?.files||[])].filter(x=>x.type.startsWith('image/'));if(f.length){e.preventDefault();saveImages(f)}});
+
+$('save').addEventListener('click',async()=>{const t=draft.innerText.replace(/\u00a0/g,' ').trim();
+  if(!t){toast('담을 글이 없어요. 위 칸에 먼저 붙여넣어 주세요.');return}
+  if(!ready())return;
+  try{await store.addText(t);draft.textContent='';toast('담았어요')}catch(e){fail(e)}});
+$('pick').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';if(f.length)saveImages(f)});
+
+/* ---------- 꺼내기 ---------- */
+async function copyText(t){try{await navigator.clipboard.writeText(t);toast('복사했어요')}
+  catch(e){const a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.append(a);a.select();
+    let ok=false;try{ok=document.execCommand('copy')}catch(x){}a.remove();toast(ok?'복사했어요':'복사가 막혀 있어요. 글을 길게 눌러 직접 복사해 주세요.')}}
+async function toPng(b){if(b.type==='image/png')return b;const bm=await createImageBitmap(b);const cv=document.createElement('canvas');cv.width=bm.width;cv.height=bm.height;cv.getContext('2d').drawImage(bm,0,0);
+  return new Promise((res,rej)=>cv.toBlob(x=>x?res(x):rej(0),'image/png'))}
+async function copyImage(c){try{
+    const png=fetch(srcOf(c)).then(r=>{if(!r.ok)throw 0;return r.blob()}).then(toPng);
+    await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);toast('이미지를 복사했어요')}
+  catch(e){openView(c);toast('바로 복사가 막혀 있어요. 이미지를 길게 눌러 복사해 주세요.')}}
+function openView(c){$('view-img').src=srcOf(c);$('view-img').alt=c.note||'저장한 이미지';$('view').showModal()}
+
+list.addEventListener('click',async e=>{
+  const quick=e.target.closest('[data-quick]');if(quick){if(ready())try{await store.addCat(quick.dataset.quick)}catch(x){fail(x)}return}
+  const b=e.target.closest('[data-act]');if(!b)return;const id=b.closest('[data-id]').dataset.id;const c=st.clips.find(x=>x.id===id);if(!c)return;
+  const a=b.dataset.act;
+  if(a==='copy'){c.type==='image'?copyImage(c):copyText(c.text||'')}
+  else if(a==='view')openView(c);
+  else if(a==='more'){st.open.has(id)?st.open.delete(id):st.open.add(id);renderList()}
+  else if(a==='pin'){try{await store.update(id,{pinned:!c.pinned})}catch(x){fail(x)}}
+  else if(a==='move'){st.target=id;fillMove();$('move').showModal()}
+  else if(a==='edit'){st.target=id;$('edit-title').textContent=c.type==='image'?'이미지 메모':'내용 수정';$('edit-text').value=c.type==='image'?(c.note||''):(c.text||'');$('edit').showModal()}
+  else if(a==='del'){if(st.confirm!==id){st.confirm=id;clearTimeout(confirmT);confirmT=setTimeout(()=>{st.confirm=null;renderList()},4000);renderList();return}
+    st.confirm=null;clearTimeout(confirmT);try{await store.remove(c);toast('지웠어요')}catch(x){fail(x)}}});
+
+/* ---------- 분류 ---------- */
+$('chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;const k=b.dataset.key;
+  if(k==='manage'){fillCats();$('cats').showModal();if(!st.cats.length)$('cat-new').focus();return}
+  st.filter=k;render()});
+function fillMove(){const box=$('move-list');box.replaceChildren();const c=st.clips.find(x=>x.id===st.target);
+  const mk=(label,id)=>{const b=document.createElement('button');b.type='button';b.className='btn'+((c&&(c.cat||'')===id)?' main':'');b.textContent=label;b.dataset.cat=id;box.append(b)};
+  mk('분류 없음','');for(const k of st.cats)mk(k.name,k.id);
+  if(!st.cats.length){const p=document.createElement('p');p.className='hint';p.textContent='아직 분류가 없습니다. 분류 탭 끝의 버튼으로 먼저 만들어 주세요.';box.append(p)}}
+$('move-list').addEventListener('click',async e=>{const b=e.target.closest('[data-cat]');if(!b)return;$('move').close();
+  try{await store.update(st.target,{cat:b.dataset.cat})}catch(x){fail(x)}});
+function fillCats(){const box=$('cats-list');box.replaceChildren();
+  for(const k of st.cats){const r=document.createElement('div');r.className='catrow';r.dataset.cat=k.id;
+    const i=document.createElement('input');i.type='text';i.maxLength=20;i.value=k.name;i.id='cat-name-'+k.id;i.setAttribute('aria-label',k.name+' 이름');
+    const s=document.createElement('button');s.type='button';s.className='btn';s.textContent='이름 저장';s.dataset.c='rename';
+    const d=document.createElement('button');d.type='button';d.className='btn';d.style.color='var(--warn)';d.textContent='삭제';d.dataset.c='remove';
+    r.append(i,s,d);box.append(r)}}
+$('cats-list').addEventListener('click',async e=>{const b=e.target.closest('[data-c]');if(!b)return;const row=b.closest('.catrow'),id=row.dataset.cat;
+  try{if(b.dataset.c==='rename'){const v=row.querySelector('input').value.trim();if(!v){toast('이름을 적어 주세요.');return}await store.renameCat(id,v);toast('이름을 바꿨어요')}
+    else{if(b.textContent!=='정말 삭제'){b.textContent='정말 삭제';return}await store.removeCat(id);row.remove()}}catch(x){fail(x)}});
+async function addCat(){const i=$('cat-new'),v=i.value.trim();if(!v){toast('분류 이름을 적어 주세요.');return}
+  if(st.cats.some(c=>c.name===v)){toast('같은 이름의 분류가 이미 있어요.');return}
+  if(!ready())return;try{await store.addCat(v);i.value='';}catch(x){fail(x)}}
+$('cat-add').addEventListener('click',addCat);
+$('cat-new').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addCat()}});
+$('edit-save').addEventListener('click',async()=>{const c=st.clips.find(x=>x.id===st.target);if(!c)return;const v=$('edit-text').value;
+  if(c.type==='text'&&!v.trim()){toast('내용이 비어 있어요. 지우려면 삭제 버튼을 써 주세요.');return}
+  $('edit').close();try{await store.update(c.id,c.type==='image'?{note:v.trim()}:{text:v})}catch(x){fail(x)}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-close]');if(b)b.closest('dialog').close()});
+$('q').addEventListener('input',e=>{st.q=e.target.value;renderList()});
+
+/* ---------- 클립보드 연동 ---------- */
+const MEMNOTE='';
+const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+let grabbing=false;
+async function grabClipboard(silent){if(grabbing||st.mode==='wait')return;grabbing=true;let got=0;
+  const text=async t=>{t=(t||'').trim();if(t&&!st.clips.some(c=>c.type==='text'&&c.text===t)){await store.addText(t);got++}};
+  try{
+    if(navigator.clipboard&&navigator.clipboard.read){const items=await navigator.clipboard.read();
+      for(const it of items){const im=it.types.find(t=>t.startsWith('image/'));
+        if(im){const b=await it.getType(im);const s=b.type+':'+b.size;if(ls.get('lastImg')!==s){await store.addImage(b);ls.set('lastImg',s);got++}}
+        else if(it.types.includes('text/plain'))await text(await (await it.getType('text/plain')).text())}}
+    else await text(await navigator.clipboard.readText());
+    if(got)toast('클립보드에서 '+got+'개 담았어요');else if(!silent)toast('새로 담을 것이 없어요. 이미 담았거나 클립보드가 비어 있습니다.')}
+  catch(e){if(!silent)toast('클립보드를 읽지 못했어요. 권한을 묻는 창이 뜨면 허용을 눌러 주세요.')}
+  grabbing=false}
+$('grab').addEventListener('click',()=>grabClipboard(false));
+$('auto').checked=ls.get('auto')==='1';
+$('auto').addEventListener('change',e=>{ls.set('auto',e.target.checked?'1':'0');if(e.target.checked)grabClipboard(false)});
+async function wake(){if(document.visibilityState!=='visible'||!idb)return;await reload();if($('auto').checked&&document.hasFocus())grabClipboard(true)}
+document.addEventListener('visibilitychange',wake);
+window.addEventListener('focus',()=>{if($('auto').checked)grabClipboard(true)});
+
+/* ---------- 백업 ---------- */
+const toData=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(b)});
+$('exp').addEventListener('click',async()=>{try{const clips=[];
+    for(const c of st.clips){const o={...c};if(c.blob){o.data=await toData(c.blob);delete o.blob}clips.push(o)}
+    const f=new Blob([JSON.stringify({app:'clip-drawer',v:1,cats:st.cats,clips})],{type:'application/json'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(f);const d=new Date();
+    a.download='clip-drawer-'+d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')+'.json';
+    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast('백업 파일을 내려받았어요')}
+  catch(e){toast('백업을 만들지 못했어요. 다시 눌러 주세요.')}});
+$('imp').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const j=JSON.parse(await f.text());if(j.app!=='clip-drawer'||!Array.isArray(j.clips))throw 0;let n=0;
+    for(const c of j.cats||[])if(c&&c.id&&c.name)await put('cats',{id:String(c.id),name:String(c.name),created:c.created||Date.now()});
+    for(const c of j.clips){if(!c||!c.id)continue;const o={id:String(c.id),type:c.type==='image'?'image':'text',cat:c.cat||'',pinned:!!c.pinned,created:c.created||Date.now()};
+      if(o.type==='image'){if(!c.data)continue;o.blob=dataToBlob(c.data);o.note=String(c.note||'')}else o.text=String(c.text||'');
+      await put('clips',o);n++}
+    await reload();toast(n+'개를 불러왔어요')}
+  catch(x){toast('클립 서랍에서 내보낸 백업 파일이 아니에요.')}});
+
+/* ---------- 시작 ---------- */
+(async()=>{
+  try{idb=await openDB();await reload()}
+  catch(e){st.mode='ready';setStatus('이 브라우저에서는 저장소를 열 수 없어요. 시크릿 모드라면 일반 창에서 열어 주세요.');render();return}
+  try{if(navigator.storage&&navigator.storage.persist){const ok=await navigator.storage.persist();
+    if(ok)$('keep').textContent='클립은 이 휴대폰 안에 저장되고, 저장 공간이 부족해도 자동으로 지워지지 않게 설정됐습니다. 브라우저 데이터를 직접 지우면 사라지니 가끔 백업 파일을 내보내 두세요.'}}catch(e){}
+  const p=new URLSearchParams(location.search);
+  if(p.has('shared')){const n=+p.get('shared')||0;toast(n?'공유한 내용 '+n+'개를 담았어요':'담을 수 있는 내용이 없었어요. 글이나 이미지만 받을 수 있습니다.')}
+  if(p.has('grab'))grabClipboard(false);else if($('auto').checked&&document.hasFocus())grabClipboard(true);
+  if(location.search)history.replaceState(null,'',location.pathname);
+  if('serviceWorker' in navigator){try{await navigator.serviceWorker.register('sw.js')}catch(e){}}
+})();
+</script>
+</body>
+</html>
