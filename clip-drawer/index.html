@@ -80,6 +80,7 @@ img{max-width:100%}
 <section class="tools" aria-label="찾기와 분류">
   <input class="search" id="q" type="search" placeholder="내용이나 메모로 찾기" aria-label="클립 찾기" autocomplete="off">
   <div class="chips" id="chips" role="group" aria-label="분류"></div>
+  <div class="row"><button class="btn" id="bundle" type="button">보이는 이미지 묶어 보내기</button></div>
 </section>
 
 <style>
@@ -143,6 +144,9 @@ dialog h2{font:400 19px/1.3 var(--display);margin:0 0 12px}
   <div class="end"><button class="btn" type="button" data-close>닫기</button></div></dialog>
 <dialog id="edit"><h2 id="edit-title">내용 수정</h2><textarea id="edit-text" aria-labelledby="edit-title"></textarea><div class="end"><button class="btn" type="button" data-close>취소</button><button class="btn main" type="button" id="edit-save">저장</button></div></dialog>
 <dialog id="view"><img id="view-img" alt=""><p class="hint">이미지를 길게 누르면 휴대폰의 복사·저장 메뉴가 뜹니다.</p><div class="end"><button class="btn" type="button" data-close>닫기</button></div></dialog>
+<dialog id="pack"><h2>이미지 묶어 보내기</h2><p class="hint" id="pack-info" style="margin:0 0 12px"></p>
+  <div class="stack"><button class="btn main" type="button" id="pack-zip">zip 파일 하나로 보내기</button><button class="btn" type="button" id="pack-imgs">사진 여러 장으로 보내기</button><button class="btn" type="button" id="pack-save">zip 파일로 저장만 하기</button></div>
+  <div class="end"><button class="btn" type="button" data-close>닫기</button></div></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script>
@@ -379,6 +383,40 @@ $('imp').addEventListener('change',async e=>{const f=e.target.files[0];e.target.
       await put('clips',o);n++}
     await reload();toast(n+'개를 불러왔어요')}
   catch(x){toast('클립 서랍에서 내보낸 백업 파일이 아니에요.')}});
+
+/* ---------- 이미지 묶음 ---------- */
+/*ZIP-START*/
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0}
+const EXT={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif','image/bmp':'bmp','image/heic':'heic','image/avif':'avif','image/svg+xml':'svg'};
+function nameOf(c,i){return 'clip-'+String(i+1).padStart(3,'0')+'.'+(EXT[c.blob.type]||'png')}
+async function makeZip(list){const parts=[],cen=[];let off=0;const d=new Date(),enc=new TextEncoder();
+  const time=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),date=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  for(let i=0;i<list.length;i++){const data=new Uint8Array(await list[i].blob.arrayBuffer()),name=enc.encode(nameOf(list[i],i)),crc=crc32(data);
+    const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(10,time,true);h.setUint16(12,date,true);h.setUint32(14,crc,true);h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);h.setUint16(26,name.length,true);
+    parts.push(h.buffer,name,data);
+    const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(12,time,true);c.setUint16(14,date,true);c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,name.length,true);c.setUint32(42,off,true);
+    cen.push(c.buffer,name);off+=30+name.length+data.length}
+  let cs=0;for(const x of cen)cs+=x.byteLength;
+  const e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,list.length,true);e.setUint16(10,list.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cen,e.buffer],{type:'application/zip'})}
+/*ZIP-END*/
+function packList(){return visible().filter(c=>c.type==='image'&&c.blob).sort((a,b)=>(a.created||0)-(b.created||0))}
+function zipName(){const d=new Date(),p=n=>String(n).padStart(2,'0');return 'clip-images-'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+'.zip'}
+function saveFile(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+async function shareFiles(files){try{if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title:'클립 서랍 이미지'});return true}}catch(e){if(e&&e.name==='AbortError')return true}return false}
+$('bundle').addEventListener('click',()=>{const l=packList();if(!l.length){toast('지금 보이는 목록에 이미지가 없어요. 분류나 검색을 바꿔 보세요.');return}
+  const mb=l.reduce((n,c)=>n+c.blob.size,0)/1048576;
+  $('pack-info').textContent='지금 화면에 보이는 이미지 '+l.length+'장(약 '+(mb<0.1?'0.1':mb.toFixed(1))+'MB)을 묶습니다. 일부만 보내려면 닫고 분류 탭이나 검색으로 먼저 좁혀 주세요.';$('pack').showModal()});
+$('pack-zip').addEventListener('click',async()=>{const l=packList();$('pack').close();if(!l.length)return;
+  try{const z=await makeZip(l),n=zipName();
+    if(!(await shareFiles([new File([z],n,{type:'application/zip'})]))){saveFile(z,n);toast('zip 바로 공유가 막혀 있어 내려받았어요. 내 파일 앱의 다운로드 폴더에서 공유해 주세요.')}}
+  catch(e){toast('묶는 중에 문제가 생겼어요. 장수를 줄여서 다시 해 주세요.')}});
+$('pack-imgs').addEventListener('click',async()=>{const l=packList();$('pack').close();if(!l.length)return;
+  const files=l.map((c,i)=>new File([c.blob],nameOf(c,i),{type:c.blob.type||'image/png'}));
+  if(!(await shareFiles(files)))toast('사진 여러 장 공유가 막혀 있어요. zip 파일로 저장한 뒤 보내 주세요.')});
+$('pack-save').addEventListener('click',async()=>{const l=packList();$('pack').close();if(!l.length)return;
+  try{saveFile(await makeZip(l),zipName());toast('zip 파일을 내려받았어요')}catch(e){toast('묶는 중에 문제가 생겼어요. 장수를 줄여서 다시 해 주세요.')}});
 
 /* ---------- 시작 ---------- */
 (async()=>{
